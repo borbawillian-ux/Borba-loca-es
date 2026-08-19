@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borba Locações</title>
+<meta name="description" content="Marketplace Borba Locações">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f4f6f9;color:#122238}
+header{background:#071b35;color:#fff;padding:16px}.wrap{max-width:1100px;margin:auto;padding:0 18px}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:12px}.logo{font-size:22px;font-weight:900}.logo span{color:#ffc928}
+.btn{border:0;border-radius:10px;padding:12px 16px;font-weight:800;cursor:pointer}.yellow{background:#ffc928;color:#071b35}.dark{background:#071b35;color:#fff}.light{background:#eef2f6;color:#071b35}
+.hero{background:linear-gradient(135deg,#071b35,#124473);color:#fff;padding:65px 0}.hero h1{font-size:clamp(42px,8vw,72px);line-height:1;margin:0 0 15px}.hero h1 span{color:#ffc928}.hero p{font-size:18px;max-width:650px;color:#dbe6f0}
+.section{padding:50px 0}.section h2{font-size:32px;margin:0 0 8px}.sub{color:#697687}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin:22px 0}.filters input,.filters select,input,select,textarea{width:100%;padding:12px;border:1px solid #d8e0e8;border-radius:9px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card,.panel,.item{background:#fff;border:1px solid #e0e6ed;border-radius:15px;overflow:hidden}
+.pic{height:190px;background:#e8edf3;display:flex;align-items:center;justify-content:center;font-size:50px}.pic img{width:100%;height:100%;object-fit:cover}.body{padding:17px}
+.badge{font-size:12px;background:#edf2f7;padding:5px 8px;border-radius:20px}.price{font-size:22px;font-weight:900;margin:12px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}
+.panel{padding:20px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.item{padding:15px;margin:10px 0}.meta{color:#6c7887;font-size:14px;margin-top:5px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.stat{background:#f1f4f8;padding:15px;border-radius:12px}.stat b{display:block;font-size:25px}
+.hidden{display:none!important}.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:18px;z-index:20}.modalbox{background:#fff;width:min(600px,100%);max-height:90vh;overflow:auto;border-radius:16px;padding:22px}
+.field{margin:12px 0}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.toast{position:fixed;right:18px;bottom:18px;background:#071b35;color:#fff;padding:14px 18px;border-radius:10px;z-index:30}
+footer{background:#071b35;color:#c7d1dc;padding:30px 0}
+@media(max-width:750px){.grid{grid-template-columns:1fr}.filters,.row,.stats{grid-template-columns:1fr}.hero{padding:48px 0}.nav{align-items:flex-start}}
+</style>
+</head>
+<body>
+<header><div class="wrap nav"><div class="logo">BORBA <span>LOCAÇÕES</span></div><div><button class="btn yellow" onclick="openListing()">+ Anunciar</button> <button id="login" class="btn light" onclick="openAuth()">Entrar</button></div></div></header>
+
+<section class="hero"><div class="wrap"><h1>Tem parado?<br><span>Coloque para render.</span></h1><p>Marketplace para conectar quem tem veículos, imóveis, máquinas, ferramentas e outros ativos com quem precisa alugar.</p><button class="btn yellow" onclick="document.querySelector('#ativos').scrollIntoView()">Explorar ativos</button></div></section>
+
+<section class="section" id="ativos"><div class="wrap"><h2>Ativos para locação</h2><p class="sub">Encontre o que precisa para alugar.</p><div class="filters"><input id="q" placeholder="Buscar ativo..."><select id="cat"><option value="">Todas as categorias</option></select><input id="city" placeholder="Cidade"></div><div id="cards" class="grid"></div></div></section>
+
+<section class="section" style="background:#fff"><div class="wrap"><h2>Meu painel</h2><p id="who" class="sub">Entre para administrar seus anúncios.</p><div class="panel"><div class="tabs"><button class="btn light" onclick="panel('mine')">Meus anúncios</button><button id="adminTab" class="btn yellow hidden" onclick="panel('admin')">Administração</button><button class="btn light" onclick="openListing()">Novo anúncio</button></div><div id="panel"><p>Faça login para acessar seu painel.</p></div></div></div></section>
+
+<footer><div class="wrap"><b>Borba Locações</b> — Marketplace de locações</div></footer>
+
+<div id="modal" class="modal hidden"><div class="modalbox"><div style="text-align:right"><button class="btn light" onclick="closeModal()">✕</button></div><div id="modalBody"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const URL='https://kcdrdegilkvdvcicnlkr.supabase.co';
+const KEY='sb_publishable_J_zASmIo7Ij8rIQqJUMhIg_skZCP4eW';
+const sb=supabase.createClient(URL,KEY);
+const CATS=['Veículos','Imóveis','Máquinas e equipamentos','Ferramentas','Motos','Caminhões e reboques','Eventos e lazer','Outros'];
+let user=null,isAdmin=false,listings=[];
+const $=s=>document.querySelector(s);
+
+function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function money(v){return Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+function toast(s){$('#toast').textContent=s;$('#toast').classList.remove('hidden');setTimeout(()=>$('#toast').classList.add('hidden'),3000)}
+function modal(h){$('#modalBody').innerHTML=h;$('#modal').classList.remove('hidden')}
+function closeModal(){$('#modal').classList.add('hidden')}
+
+$('#cat').innerHTML += CATS.map(c=>`<option>${c}</option>`).join('');
+
+async function load(){
+  const {data}=await sb.from('listings').select('*,listing_images(path,sort_order)').eq('status','active').order('created_at',{ascending:false});
+  listings=data||[]; render();
+  if(user){
+    const {data:p}=await sb.from('profiles').select('role').eq('id',user.id).single();
+    isAdmin=p?.role==='admin';
+    $('#adminTab').classList.toggle('hidden',!isAdmin);
+    $('#who').textContent='Conectado como '+user.email;
+    $('#login').textContent='Sair';
+    await panel('mine');
+  }else{
+    $('#who').textContent='Entre para administrar seus anúncios.';
+    $('#login').textContent='Entrar';
+    $('#adminTab').classList.add('hidden');
+    $('#panel').innerHTML='<p>Faça login para acessar seu painel.</p>';
+  }
+}
+
+function img(l){
+  let p=(l.listing_images||[]).sort((a,b)=>a.sort_order-b.sort_order)[0]?.path;
+  return p?sb.storage.from('listing-images').getPublicUrl(p).data.publicUrl:null;
+}
+
+function render(){
+  let q=$('#q').value.toLowerCase(),c=$('#cat').value,city=$('#city').value.toLowerCase();
+  let f=listings.filter(x=>(!q||(x.title+' '+(x.description||'')).toLowerCase().includes(q))&&(!c||x.category===c)&&(!city||(x.city||'').toLowerCase().includes(city)));
+  $('#cards').innerHTML=f.length?f.map(x=>`<article class="card"><div class="pic">${img(x)?`<img src="${img(x)}" alt="${esc(x.title)}">`:'📦'}</div><div class="body"><span class="badge">${esc(x.category)}</span><h3>${esc(x.title)}</h3><div class="price">${money(x.price)} <small>/ ${esc(x.price_period)}</small></div><div class="meta">📍 ${esc(x.city)}</div><div class="actions" style="margin-top:12px"><button class="btn dark" onclick="interest('${x.id}')">Tenho interesse</button></div></div></article>`).join(''):'<p>Nenhum ativo encontrado.</p>';
+}
+['q','cat','city'].forEach(id=>$('#'+id).oninput=render);
+
+function openAuth(){
+  if(user){sb.auth.signOut();return}
+  modal(`<h2>Entrar</h2><form id="auth"><div class="field"><label>E-mail</label><input id="email" type="email" required></div><div class="field"><label>Senha</label><input id="pass" type="password" minlength="6" required></div><button class="btn yellow">Entrar</button> <button type="button" class="btn light" id="signup">Criar conta</button></form>`);
+  $('#auth').onsubmit=async e=>{e.preventDefault();const btn=e.submitter||e.target.querySelector('button[type=submit],button:not([type])');if(btn){btn.disabled=true;btn.textContent='Entrando...'};let {data,error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});if(error){if(btn){btn.disabled=false;btn.textContent='Entrar'};return toast(error.message)};user=data.user;closeModal();setTimeout(()=>load(),0)};
+  $('#signup').onclick=()=>{modal(`<h2>Criar conta</h2><form id="newuser"><div class="field"><label>Nome</label><input id="name" required></div><div class="field"><label>E-mail</label><input id="email" type="email" required></div><div class="field"><label>Senha</label><input id="pass" type="password" minlength="6" required></div><button class="btn yellow">Cadastrar</button></form>`);
+    $('#newuser').onsubmit=async e=>{e.preventDefault();let {error}=await sb.auth.signUp({email:$('#email').value,password:$('#pass').value,options:{emailRedirectTo:window.location.origin,data:{full_name:$('#name').value}}});if(error)return toast(error.message);toast('Cadastro criado. Confirme seu e-mail.');closeModal()}
+  };
+}
+
+function openListing(){
+  if(!user)return openAuth();
+  modal(`<h2>Anunciar ativo</h2><form id="listing"><div class="field"><label>Título</label><input id="title" required></div><div class="row"><div class="field"><label>Categoria</label><select id="lcat">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></div><div class="field"><label>Cidade</label><input id="lcity" value="Porto Alegre" required></div></div><div class="row"><div class="field"><label>Preço</label><input id="price" type="number" step=".01" required></div><div class="field"><label>Período</label><select id="period"><option value="dia">dia</option><option value="hora">hora</option><option value="semana">semana</option><option value="mes">mês</option></select></div></div><div class="field"><label>WhatsApp</label><input id="whats"></div><div class="field"><label>Descrição</label><textarea id="desc"></textarea></div><div class="field"><label>Foto</label><input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></div><button id="send" class="btn yellow">Publicar para aprovação</button></form>`);
+  $('#listing').onsubmit=async e=>{
+    e.preventDefault();
+    let form=e.currentTarget,btn=$('#send');
+    if(form.dataset.busy)return;
+    form.dataset.busy='1';btn.disabled=true;btn.textContent='Enviando...';
+    try{
+      let {data,error}=await sb.from('listings').insert({owner_id:user.id,title:$('#title').value,category:$('#lcat').value,city:$('#lcity').value,price:Number($('#price').value),price_period:$('#period').value,whatsapp:$('#whats').value,description:$('#desc').value,status:'pending'}).select().single();
+      if(error)throw error;
+      let file=$('#photo').files[0];
+      if(file){
+        let ext=file.name.split('.').pop().toLowerCase(),path=`${user.id}/${data.id}/${crypto.randomUUID()}.${ext}`;
+        let up=await sb.storage.from('listing-images').upload(path,file);if(up.error)throw up.error;
+        let li=await sb.from('listing_images').insert({listing_id:data.id,owner_id:user.id,path,sort_order:0});if(li.error)throw li.error;
+      }
+      toast('Anúncio enviado para aprovação.');closeModal();await panel('mine');
+    }catch(x){toast(x.message||'Erro ao publicar')}
+    finally{form.dataset.busy='';btn.disabled=false;btn.textContent='Publicar para aprovação'}
+  }
+}
+
+async function panel(view){
+  if(!user){$('#panel').innerHTML='<p>Faça login para acessar seu painel.</p>';return}
+  if(view==='mine'){
+    let {data}=await sb.from('listings').select('*').eq('owner_id',user.id).order('created_at',{ascending:false});
+    $('#panel').innerHTML='<h3>Meus anúncios</h3>'+((data||[]).map(x=>`<div class="item"><b>${esc(x.title)}</b><div class="meta">${esc(x.status)} • ${money(x.price)}/${esc(x.price_period)}</div></div>`).join('')||'<p>Nenhum anúncio.</p>');
+    return;
+  }
+  if(view==='admin'){
+    if(!isAdmin)return;
+    let [{data:ads},{data:leads},{data:reqs}]=await Promise.all([
+      sb.from('listings').select('*').order('created_at',{ascending:false}),
+      sb.from('leads').select('*').order('created_at',{ascending:false}).limit(30),
+      sb.from('rental_requests').select('*').order('created_at',{ascending:false}).limit(30)
+    ]);
+    let pending=(ads||[]).filter(x=>x.status==='pending');
+    $('#panel').innerHTML=`<h3>Painel Administrativo Borba</h3><div class="stats"><div class="stat"><b>${pending.length}</b>Pendentes</div><div class="stat"><b>${(ads||[]).filter(x=>x.status==='active').length}</b>Ativos</div><div class="stat"><b>${(leads||[]).length}</b>Leads</div></div><h3>Moderação</h3>${(ads||[]).map(x=>`<div class="item"><b>${esc(x.title)}</b><div class="meta">${esc(x.status)} • ${esc(x.city)} • ${money(x.price)}</div><div class="actions" style="margin-top:10px">${x.status!=='active'?`<button class="btn yellow" onclick="statusAd('${x.id}','active')">Aprovar</button>`:''}<button class="btn light" onclick="statusAd('${x.id}','rejected')">Reprovar</button><button class="btn dark" onclick="delAd('${x.id}')">Excluir</button></div></div>`).join('')}<h3>Leads recentes</h3>${(leads||[]).map(x=>`<div class="item"><b>${esc(x.name)}</b><div class="meta">${esc(x.phone)}</div><p>${esc(x.message||'')}</p></div>`).join('')||'<p>Nenhum lead.</p>'}<h3>Pedidos</h3>${(reqs||[]).map(x=>`<div class="item"><b>${esc(x.title)}</b><div class="meta">${esc(x.status)} • ${esc(x.city)}</div></div>`).join('')||'<p>Nenhum pedido.</p>'}`;
+  }
+}
+
+async function statusAd(id,status){
+  let {error}=await sb.from('listings').update({status}).eq('id',id);
+  if(error)return toast(error.message);
+  toast(status==='active'?'Anúncio aprovado.':'Anúncio reprovado.');
+  await load();await panel('admin');
+}
+
+async function delAd(id){
+  if(!confirm('Excluir este anúncio?'))return;
+  let {error}=await sb.from('listings').delete().eq('id',id);
+  if(error)return toast(error.message);
+  toast('Anúncio excluído.');
+  await load();await panel('admin');
+}
+
+function interest(id){
+  let l=listings.find(x=>x.id===id);
+  modal(`<h2>${esc(l.title)}</h2><form id="lead"><div class="field"><label>Nome</label><input id="lname" required></div><div class="field"><label>Telefone</label><input id="phone" required></div><div class="field"><label>Mensagem</label><textarea id="msg">Olá! Vi este anúncio na Borba Locações e gostaria de verificar disponibilidade.</textarea></div><button class="btn yellow">Registrar interesse</button></form>${l.whatsapp?'<button id="wa" class="btn dark" style="margin-top:10px">Abrir WhatsApp</button>':''}`);
+  $('#lead').onsubmit=async e=>{e.preventDefault();let {error}=await sb.from('leads').insert({listing_id:id,user_id:user?.id||null,name:$('#lname').value,phone:$('#phone').value,message:$('#msg').value});if(error)return toast(error.message);toast('Interesse registrado.');closeModal()};
+  if(l.whatsapp)$('#wa').onclick=()=>window.open('https://wa.me/55'+String(l.whatsapp).replace(/\D/g,''),'_blank');
+}
+
+sb.auth.onAuthStateChange((_,s)=>{user=s?.user||null;isAdmin=false;setTimeout(()=>load(),0)});
+(async()=>{let {data:{session}}=await sb.auth.getSession();user=session?.user||null;await load()})();
+</script>
+</body>
+</html>
